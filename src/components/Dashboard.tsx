@@ -4,6 +4,7 @@ import { taskService } from '../services/taskService';
 import type { Task } from '../types';
 import TaskItem from './TaskItem.tsx';
 import TaskForm from './TaskForm.tsx';
+import Chat from './Chat.tsx';
 import { testFirestoreConnection } from '../utils/firestoreTest';
 
 const Dashboard: React.FC = () => {
@@ -11,49 +12,47 @@ const Dashboard: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [showForm, setShowForm] = useState(false);
+  const [activeTab, setActiveTab] = useState<'tasks' | 'chat'>('tasks');
   const { currentUser, logout } = useAuth();
-  const loadTasks = async () => {
+
+  // 🔥 STREAMING EM TEMPO REAL
+  useEffect(() => {
     if (!currentUser) return;
 
-    try {
-      console.log('🔄 Carregando tarefas para usuário:', currentUser.uid);
-      setLoading(true);
-      setError(''); // Limpar erro anterior
-      
-      const userTasks = await taskService.getUserTasks(currentUser.uid);
-      setTasks(userTasks);
-      console.log('✅ Tarefas carregadas no Dashboard:', userTasks.length);
-    } catch (error: any) {
-      console.error('❌ Erro detalhado no Dashboard:', error);
-      
-      if (error.code === 'permission-denied') {
-        setError('❌ Sem permissão para acessar tarefas. Verifique as regras do Firestore.');
-      } else if (error.code === 'unavailable') {
-        setError('❌ Firestore indisponível. Verifique sua conexão.');
-      } else {
-        setError(`❌ Erro ao carregar tarefas: ${error.message}`);
-      }
-    } finally {
-      setLoading(false);
-    }
-  };
+    console.log('🔥 Configurando streaming de tarefas para:', currentUser.uid);
+    setLoading(true);
+    setError('');
 
-  useEffect(() => {
-    loadTasks();
+    // Inscrever no stream de tarefas
+    const unsubscribe = taskService.subscribeToUserTasks(
+      currentUser.uid,
+      (updatedTasks) => {
+        console.log('📡 Recebida atualização em tempo real:', updatedTasks.length, 'tarefas');
+        setTasks(updatedTasks);
+        setLoading(false);
+      }
+    );
+
+    // Limpar inscrição quando componente desmontar
+    return () => {
+      console.log('🔌 Desconectando stream de tarefas');
+      unsubscribe();
+    };
   }, [currentUser]);
 
   const handleTaskCreated = () => {
     setShowForm(false);
-    loadTasks();
+    // As tarefas serão atualizadas automaticamente via stream
   };
 
   const handleTaskUpdated = () => {
-    loadTasks();
+    // As tarefas serão atualizadas automaticamente via stream
   };
 
   const handleTaskDeleted = () => {
-    loadTasks();
+    // As tarefas serão atualizadas automaticamente via stream
   };
+
   const handleLogout = async () => {
     try {
       await logout();
@@ -73,14 +72,14 @@ const Dashboard: React.FC = () => {
   };
 
   if (loading) {
-    return <div className="loading">Carregando tarefas...</div>;
+    return <div className="loading">🔥 Conectando streaming em tempo real...</div>;
   }
 
   return (
-    <div className="dashboard">
-      <header className="dashboard-header">
+    <div className="dashboard">      <header className="dashboard-header">
         <div className="header-content">
-          <h1>Minhas Tarefas</h1>          <div className="header-actions">
+          <h1>🔥 CRUD Tempo Real</h1>
+          <div className="header-actions">
             <span className="user-email">{currentUser?.email}</span>
             <button onClick={handleTestFirestore} className="btn-secondary" style={{marginRight: '10px'}}>
               🧪 Testar Firestore
@@ -89,6 +88,22 @@ const Dashboard: React.FC = () => {
               Sair
             </button>
           </div>
+        </div>
+        
+        {/* Navigation Tabs */}
+        <div className="tab-navigation">
+          <button 
+            className={`tab-button ${activeTab === 'tasks' ? 'active' : ''}`}
+            onClick={() => setActiveTab('tasks')}
+          >
+            📝 Minhas Tarefas
+          </button>
+          <button 
+            className={`tab-button ${activeTab === 'chat' ? 'active' : ''}`}
+            onClick={() => setActiveTab('chat')}
+          >
+            💬 Chat Global
+          </button>
         </div>
       </header>      <main className="dashboard-content">
         {error && (
@@ -121,40 +136,66 @@ service cloud.firestore {
           </div>
         )}
         
-        <div className="task-actions">
-          <button 
-            onClick={() => setShowForm(!showForm)} 
-            className="btn-primary"
-          >
-            {showForm ? 'Cancelar' : 'Nova Tarefa'}
-          </button>
-        </div>
+        {/* Tab Content */}
+        {activeTab === 'tasks' && (
+          <>
+            <div className="streaming-indicator" style={{
+              background: '#e8f5e8',
+              border: '1px solid #4caf50',
+              borderRadius: '8px',
+              padding: '10px',
+              marginBottom: '20px',
+              textAlign: 'center',
+              color: '#2e7d32'
+            }}>
+              🔥 <strong>Streaming Ativo</strong> - Atualizações em tempo real habilitadas!
+            </div>
+            
+            <div className="task-actions">
+              <button 
+                onClick={() => setShowForm(!showForm)} 
+                className="btn-primary"
+              >
+                {showForm ? 'Cancelar' : 'Nova Tarefa'}
+              </button>
+            </div>
 
-        {showForm && (
-          <TaskForm 
-            onTaskCreated={handleTaskCreated}
-            onCancel={() => setShowForm(false)}
-          />
+            {showForm && (
+              <TaskForm 
+                onTaskCreated={handleTaskCreated}
+                onCancel={() => setShowForm(false)}
+              />
+            )}
+
+            <div className="tasks-container">
+              {tasks.length === 0 ? (
+                <div className="no-tasks">
+                  <p>Nenhuma tarefa encontrada. Crie sua primeira tarefa!</p>
+                  <p style={{color: '#666', fontSize: '0.9em'}}>
+                    🔥 Quando você criar uma tarefa, ela aparecerá aqui instantaneamente!
+                  </p>
+                </div>
+              ) : (
+                <div className="tasks-list">
+                  {tasks.map(task => (
+                    <TaskItem
+                      key={task.id}
+                      task={task}
+                      onTaskUpdated={handleTaskUpdated}
+                      onTaskDeleted={handleTaskDeleted}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
         )}
 
-        <div className="tasks-container">
-          {tasks.length === 0 ? (
-            <div className="no-tasks">
-              <p>Nenhuma tarefa encontrada. Crie sua primeira tarefa!</p>
-            </div>
-          ) : (
-            <div className="tasks-list">
-              {tasks.map(task => (
-                <TaskItem
-                  key={task.id}
-                  task={task}
-                  onTaskUpdated={handleTaskUpdated}
-                  onTaskDeleted={handleTaskDeleted}
-                />
-              ))}
-            </div>
-          )}
-        </div>
+        {activeTab === 'chat' && (
+          <div className="chat-tab-content">
+            <Chat />
+          </div>
+        )}
       </main>
     </div>
   );

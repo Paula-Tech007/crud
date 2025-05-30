@@ -7,8 +7,10 @@ import {
   deleteDoc,
   query,
   where,
+  onSnapshot,
   Timestamp
 } from 'firebase/firestore';
+import type { Unsubscribe } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import type { Task } from '../types';
 
@@ -85,9 +87,44 @@ export const taskService = {
     const taskRef = doc(db, COLLECTION_NAME, taskId);
     await deleteDoc(taskRef);
   },
-
   // Toggle status da tarefa
   async toggleTaskCompletion(taskId: string, completed: boolean): Promise<void> {
     await this.updateTask(taskId, { completed });
+  },
+
+  // 🔥 STREAMING EM TEMPO REAL
+  // Escutar mudanças nas tarefas em tempo real
+  subscribeToUserTasks(userId: string, callback: (tasks: Task[]) => void): Unsubscribe {
+    console.log('🔥 Iniciando stream de tarefas para usuário:', userId);
+    
+    const q = query(
+      collection(db, COLLECTION_NAME),
+      where('userId', '==', userId)
+    );
+
+    return onSnapshot(q, (querySnapshot) => {
+      console.log('📡 Atualização em tempo real recebida! Documentos:', querySnapshot.size);
+      
+      const tasks = querySnapshot.docs.map(doc => {
+        const data = doc.data();
+        return {
+          id: doc.id,
+          title: data.title,
+          description: data.description,
+          completed: data.completed,
+          userId: data.userId,
+          createdAt: data.createdAt.toDate(),
+          updatedAt: data.updatedAt.toDate()
+        };
+      }) as Task[];
+
+      // Ordenar no cliente
+      tasks.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+      
+      console.log('✅ Stream atualizado:', tasks.length, 'tarefas');
+      callback(tasks);
+    }, (error) => {
+      console.error('❌ Erro no stream de tarefas:', error);
+    });
   }
 };
