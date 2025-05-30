@@ -4,7 +4,10 @@ import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signOut,
-  onAuthStateChanged
+  onAuthStateChanged,
+  updateEmail,
+  reauthenticateWithCredential,
+  EmailAuthProvider
 } from 'firebase/auth';
 import { auth } from '../lib/firebase';
 
@@ -13,6 +16,7 @@ interface AuthContextType {
   login: (email: string, password: string) => Promise<void>;
   register: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
+  updateUserEmail: (newEmail: string, password: string) => Promise<void>;
   loading: boolean;
 }
 
@@ -57,9 +61,37 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       throw error; // Re-throw o erro original para o componente tratar
     }
   };
-
   const logout = async () => {
     await signOut(auth);
+  };
+
+  const updateUserEmail = async (newEmail: string, password: string) => {
+    if (!currentUser) {
+      throw new Error('Usuário não autenticado');
+    }
+
+    try {
+      // Reautenticar o usuário antes de atualizar o email
+      const credential = EmailAuthProvider.credential(currentUser.email!, password);
+      await reauthenticateWithCredential(currentUser, credential);
+      
+      // Atualizar o email
+      await updateEmail(currentUser, newEmail);
+    } catch (error: any) {
+      console.error('Erro ao atualizar email:', error);
+      
+      if (error.code === 'auth/wrong-password') {
+        throw new Error('Senha incorreta');
+      } else if (error.code === 'auth/email-already-in-use') {
+        throw new Error('Este email já está sendo usado por outra conta');
+      } else if (error.code === 'auth/invalid-email') {
+        throw new Error('Email inválido');
+      } else if (error.code === 'auth/requires-recent-login') {
+        throw new Error('Por segurança, faça login novamente antes de alterar o email');
+      }
+      
+      throw error;
+    }
   };
 
   useEffect(() => {
@@ -70,12 +102,12 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
     return unsubscribe;
   }, []);
-
   const value: AuthContextType = {
     currentUser,
     login,
     register,
     logout,
+    updateUserEmail,
     loading
   };
 
